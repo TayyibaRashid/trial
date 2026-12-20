@@ -147,7 +147,7 @@ if submitted:
     if not topic.strip() or not subject.strip():
         st.warning("Please enter a topic and subject.")
     elif "GROQ_API_KEY" not in st.secrets:
-        st.error("Add GROQ_API_KEY to your Streamlit app secrets.")
+        st.error("Add GROQ_API_KEY to Streamlit secrets.")
     else:
         profile = {
             "topic": topic.strip(),
@@ -162,8 +162,12 @@ if submitted:
         progress = st.progress(0)
 
         try:
-            with st.status("Generating your study pack", expanded=True) as status:
-                result = generate_study_pack(profile, progress, status)
+            with st.status(
+                "Generating your study pack", expanded=True
+            ) as status:
+                result = generate_study_pack(
+                    profile, progress, status
+                )
                 st.session_state["result"] = result
                 status.update(
                     label="All five stages completed",
@@ -171,14 +175,14 @@ if submitted:
                     expanded=False,
                 )
 
-       except ValueError as error:
-    st.error(str(error))
+        except ValueError as error:
+            st.error(str(error))
 
-except APIError as error:
-    st.error(
-        f"Groq request failed. Error type: {type(error).__name__}. "
-        "Please wait and try again."
-    )
+        except APIError as error:
+            st.error(
+                f"Groq request failed. Error type: "
+                f"{type(error).__name__}. Please retry."
+            )
 
 if "result" in st.session_state:
     result = st.session_state["result"]
