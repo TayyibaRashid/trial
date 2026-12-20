@@ -1,7 +1,7 @@
 import json
 
 import streamlit as st
-from groq import Groq, APIError
+from groq import Groq, APIError, APIStatusError
 
 st.set_page_config(
     page_title="AI Study Pack Generator",
@@ -62,30 +62,35 @@ You are the {name} stage of an educational study-pack workflow.
 Task
 {instruction}
 
-Use the learner profile and previous stage outputs below.
+Use the learner profile and previous stage outputs.
 Match the learner's level and available study time.
-Use clear Markdown.
-Avoid invented sources and unsupported claims.
+Use clear Markdown. Avoid invented sources.
 
 Context
-{json.dumps(context, ensure_ascii=False, indent=2)}
+{json.dumps(context, ensure_ascii=False)}
 """
 
         result = None
 
-        # Try again with a larger limit if the response is incomplete.
         for attempt in range(2):
-            response = client.chat.completions.create(
-                model="openai/gpt-oss-20b",
-                messages=[
-                    {
-                        "role": "user",
-                        "content": prompt,
-                    }
-                ],
-                reasoning_effort="low",
-                max_completion_tokens=token_limit * (attempt + 1),
-            )
+            try:
+                response = client.chat.completions.create(
+                    model="openai/gpt-oss-20b",
+                    messages=[
+                        {
+                            "role": "user",
+                            "content": prompt,
+                        }
+                    ],
+                    reasoning_effort="low",
+                    max_completion_tokens=token_limit * (attempt + 1),
+                )
+
+            except APIStatusError as error:
+                raise ValueError(
+                    f"{name} failed with HTTP {error.status_code}. "
+                    "Check the error guide below."
+                ) from error
 
             if response.choices:
                 choice = response.choices[0]
@@ -96,14 +101,11 @@ Context
                     break
 
             if attempt == 0:
-                status.write(
-                    f"{name} returned an incomplete response. Retrying."
-                )
+                status.write(f"{name} returned incomplete content. Retrying.")
 
         if result is None:
             raise ValueError(
-                f"{name} returned an empty or incomplete response. "
-                "Try a smaller study topic or fewer quiz questions."
+                f"{name} returned incomplete content twice."
             )
 
         context["stages"][name] = result
@@ -179,10 +181,7 @@ if submitted:
             st.error(str(error))
 
         except APIError as error:
-            st.error(
-                f"Groq request failed. Error type: "
-                f"{type(error).__name__}. Please retry."
-            )
+            st.error("Groq could not complete the request. Please retry.")
 
 if "result" in st.session_state:
     result = st.session_state["result"]
