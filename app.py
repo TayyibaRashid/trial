@@ -15,39 +15,43 @@ STAGES = [
     (
         "Planning",
         "Create learning objectives, a topic sequence and a study schedule.",
-        1000,
+        1500,
     ),
     (
         "Content Generation",
         "Write clear study notes, examples, definitions and flashcards.",
-        2000,
+        3000,
     ),
     (
         "Assessment",
         "Create the requested number of quiz questions. Include a separate "
         "answer key with explanations.",
-        1500,
+        2500,
     ),
     (
         "Review",
         "Review the previous outputs for clarity, consistency, factual "
         "uncertainty and alignment with the learning objectives. "
         "List specific corrections needed.",
-        1000,
+        3000,
     ),
     (
         "Refinement",
         "Produce the complete final study pack. Apply the review feedback. "
         "Include objectives, study notes, examples, glossary, flashcards, "
         "quiz, answer key and a realistic study schedule.",
-        3000,
+        5000,
     ),
 ]
 
 
 def generate_study_pack(profile, progress, status):
     client = Groq(api_key=st.secrets["GROQ_API_KEY"])
-    context = {"learner_profile": profile, "stages": {}}
+
+    context = {
+        "learner_profile": profile,
+        "stages": {}
+    }
 
     for index, (name, instruction, token_limit) in enumerate(STAGES):
         status.write(f"Running stage {index + 1} of 5 — {name}")
@@ -60,27 +64,47 @@ Task
 
 Use the learner profile and previous stage outputs below.
 Match the learner's level and available study time.
-Use clear Markdown. Avoid invented sources and unsupported claims.
+Use clear Markdown.
+Avoid invented sources and unsupported claims.
 
 Context
 {json.dumps(context, ensure_ascii=False, indent=2)}
 """
 
-        response = client.chat.completions.create(
-            model=MODEL,
-            messages=[
-                {
-                    "role": "system",
-                    "content": "You are a careful educational content assistant.",
-                },
-                {"role": "user", "content": prompt},
-            ],
-            max_completion_tokens=token_limit,
-        )
+        result = None
 
-        result = response.choices[0].message.content
-        if not result:
-            raise ValueError(f"{name} returned an empty response.")
+        # Try again with a larger limit if the response is incomplete.
+        for attempt in range(2):
+            response = client.chat.completions.create(
+                model="openai/gpt-oss-20b",
+                messages=[
+                    {
+                        "role": "user",
+                        "content": prompt,
+                    }
+                ],
+                reasoning_effort="low",
+                max_completion_tokens=token_limit * (attempt + 1),
+            )
+
+            if response.choices:
+                choice = response.choices[0]
+                content = choice.message.content
+
+                if content and content.strip() and choice.finish_reason != "length":
+                    result = content.strip()
+                    break
+
+            if attempt == 0:
+                status.write(
+                    f"{name} returned an incomplete response. Retrying."
+                )
+
+        if result is None:
+            raise ValueError(
+                f"{name} returned an empty or incomplete response. "
+                "Try a smaller study topic or fewer quiz questions."
+            )
 
         context["stages"][name] = result
         progress.progress((index + 1) / len(STAGES))
@@ -147,9 +171,14 @@ if submitted:
                     expanded=False,
                 )
 
-        except (APIError, ValueError) as error:
-            st.error(f"Generation failed. Please check your Groq settings and retry. "
-                     f"Error type: {type(error).__name__}")
+       except ValueError as error:
+    st.error(str(error))
+
+except APIError as error:
+    st.error(
+        f"Groq request failed. Error type: {type(error).__name__}. "
+        "Please wait and try again."
+    )
 
 if "result" in st.session_state:
     result = st.session_state["result"]
